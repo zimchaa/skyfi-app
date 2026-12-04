@@ -72,6 +72,14 @@ Props off until stage 5; USB only until stage 4; never (un)plug with the flight 
 4. **Battery, props off**: smoke stopper/current-limited first power; verify PM voltage with a meter; ESC signals on MAIN 1-4; motor test (FR + BL CCW, FL + BR CW; Mission Planner letters go A-D clockwise from front-right); arm/disarm/motor-stop; RC-off and GCS-loss failsafe tests.
 5. **First props-on hover**: outdoors, clear area, 1-2 m in Stabilize then AltHold; land, pull the log, review vibration and power.
 
+## 4c. Power train (as built, 2026-12-04)
+
+- ESCs: T-Motor V60A FOC, 6-14S (18-60 V, malfunction >63 V), no BEC, fixed PWM range 1040-1940 us, no throttle calibration. Leads: white/black = PWM signal+GND to I/O PWM OUT 1-4; green/yellow/grey = DroneCAN (optional later, gives per-motor telemetry); round plug = motor encoder.
+- Motors: T-Motor VL6011 KV180 (matched set, 12S, 22in props - check frame spacing).
+- Battery: 2 x 6S in series via harness = 12S (50.4 V full). Charge packs separately; check they match before pairing.
+- Power module: PM06D on hand is digital (5X/6X only) - do not use. Needed: analog 14S module with enough current; Holybro PM08 (200 A) recommended.
+- Tether: own supply at ~60 V. Must NOT go straight onto the 12S bus: step down with an on-drone DC-DC to ~48-49 V and OR it with the battery through an ideal-diode module. Account for ESC regen spikes.
+
 ## 5. Maintenance routine
 
 **Before every flight session**
