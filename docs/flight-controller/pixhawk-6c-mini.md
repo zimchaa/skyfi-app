@@ -2,10 +2,7 @@
 
 Working notes for the Sky-Fi flight controller. Firmware is **ArduCopter** (locked decision; ArduPilot-on-ESP32 rejected). Ground station software: **Mission Planner** (Windows) or **QGroundControl** (any OS); either works.
 
-> Open questions to confirm on the bench, then delete this box:
-> - Airframe: DJI S900 hexacopter (current project brief) or Holybro X500 V2 quad (earlier build notes)?
-> - Firmware and version currently on the board (PX4 ships on many Holybro boards).
-> - GCS and OS on the laptop the board is plugged into.
+> Status (2026-12-04): board is going into an **X400 quad X frame** (4 motors). Read-only check-in found it running **PX4 1.16.0**, unconfigured (generic quad, no outputs/RC/GPS set). Bench PC is Windows 11 (COM3). Decision pending: flash ArduCopter (recommended) or stay on PX4.
 
 ## 1. Board facts that matter
 
@@ -14,7 +11,7 @@ Working notes for the Sky-Fi flight controller. Firmware is **ArduCopter** (lock
 | MCU | STM32H743, dual vibration-isolated IMUs with heater |
 | Connectors | JST-GH throughout |
 | Serial ports (ArduPilot) | SERIAL0 = USB, SERIAL1 = TELEM1, SERIAL2 = TELEM2, SERIAL3 = GPS1, SERIAL4 = GPS2, SERIAL6 = debug. **No TELEM3** (SERIAL5) on the Mini |
-| Outputs | 8 IO outputs (MAIN) + 6 FMU outputs (AUX 1-6). FMU outputs do DShot; IO outputs need `BRD_IO_DSHOT=1`. Hexa needs 6 motors: use MAIN 1-6 for PWM ESCs |
+| Outputs | 8 IO outputs (MAIN) + 6 FMU outputs (AUX 1-6). FMU outputs do DShot; IO outputs need `BRD_IO_DSHOT=1`. X400 quad: ESC signals on MAIN 1-4 |
 | Power | POWER1/POWER2 analog power-module ports (PM02). Defaults: `BATT_MONITOR=4`, volt pin 8, curr pin 4 |
 | Firmware target | `Pixhawk6C` folder on firmware.ardupilot.org (`Pixhawk6C-bdshot` for bidirectional DShot) |
 
@@ -36,7 +33,7 @@ Sources: [ArduPilot Pixhawk 6C/6C Mini page](https://ardupilot.org/copter/docs/c
 
 ## 4. Setup checklist (in order)
 
-- [ ] **Frame**: S900 = `FRAME_CLASS=2` (Hexa), `FRAME_TYPE=1` (X). X500 = `FRAME_CLASS=1`, `FRAME_TYPE=1`.
+- [ ] **Frame**: X400 quad X = `FRAME_CLASS=1`, `FRAME_TYPE=1` (S900 hexa would be `FRAME_CLASS=2`).
 - [ ] **Accel calibration** (6-sided) and **level** calibration with the board in the airframe.
 - [ ] **Compass**: use the GPS-mast compass; disable or deprioritise the internal one if it shows interference. Re-run compass cal **with the tether and router payload fitted** (power cables near the FC distort it).
 - [ ] **Radio**: RC calibration, flight modes (suggest Loiter / AltHold / Land / RTL), arm/disarm on a switch, emergency motor stop on a switch.
@@ -64,6 +61,16 @@ The tether is the physical geofence, so make the software one slightly tighter:
 | `RTL_ALT_M` (4.7) | ≤ fence ceiling | In case anything still triggers RTL |
 
 Check names against your firmware version in the Full Parameter List before writing them; 4.7 renamed several.
+
+## 4b. Bench bring-up order (X400 quad)
+
+Props off until stage 5; USB only until stage 4; never (un)plug with the flight battery connected. Add one thing at a time.
+
+1. **Mount**: arrow forward, near CG, on damping foam/mount, away from battery/ESC leads; GPS on mast, arrow forward.
+2. **USB only**: install Mission Planner (ArduCopter) or QGC (PX4); confirm sensors healthy; flash; frame Quad X; accel (6-side) + level cal in the frame.
+3. **Peripherals, one at a time on USB**: GPS -> GPS1, compass cal; receiver (SBUS -> RC IN, CRSF/ELRS -> TELEM2), RC cal, modes, arm + motor-stop switches; DroneBridge ESP32 -> TELEM1, connect GCS over Wi-Fi.
+4. **Battery, props off**: smoke stopper/current-limited first power; verify PM voltage with a meter; ESC signals on MAIN 1-4; motor test (FR + BL CCW, FL + BR CW; Mission Planner letters go A-D clockwise from front-right); arm/disarm/motor-stop; RC-off and GCS-loss failsafe tests.
+5. **First props-on hover**: outdoors, clear area, 1-2 m in Stabilize then AltHold; land, pull the log, review vibration and power.
 
 ## 5. Maintenance routine
 
@@ -102,5 +109,5 @@ EnviroWeather/anemometer ─► Presto ─USB─► Pi 5 (skyfid) ──WiFi─�
 3. **Weather-triggered landing**: already implemented in `core/policy.go` (sustained wind, gusts, low battery). Once step 2 exists it lands the real drone through the same `Station.Land` path. Add lightning (AS3935) and ADS-B as further trip conditions. The Pixhawk failsafes in section 4 remain the last line of defence and must not depend on the Pi.
 4. **Geofence from the wizard**: push the site pin, tether radius and altitude ceiling from the pre-flight gate as `FENCE_*` params / a fence upload before arming.
 5. **Tether telemetry**: Elistair Safe-T exposes tension and length on its ground unit; find out its data interface (serial/Ethernet) and feed it into skyfid as `Tether`.
-6. **Testing without hardware**: run ArduCopter SITL (`sim_vehicle.py -v ArduCopter --frame hexa`) and point skyfid at its UDP port. Every integration step above can be developed and demoed this way before the board is in the air.
+6. **Testing without hardware**: run ArduCopter SITL (`sim_vehicle.py -v ArduCopter --frame quad`) and point skyfid at its UDP port. Every integration step above can be developed and demoed this way before the board is in the air.
 7. **Later**: companion computer on TELEM2 (Pi Zero 2W or the router itself) for onboard logging, video or a local land trigger if the Wi-Fi link drops.
