@@ -118,6 +118,7 @@ See [`DEPLOYMENT-ARCHITECTURE.md`](DEPLOYMENT-ARCHITECTURE.md) for the full rati
 server/       Go ground-station daemon (skyfid) + embedded web app
 contracts/    Presto <-> Pi serial protocol (shared with zimchaa/skyfiscreen)
 deploy/       systemd unit + deploy script for the Pi
+docs/flight-controller/  Pixhawk 6C Mini setup, maintenance, param backups, MAVLink integration plan
 app/          Production app (Vite + React + TypeScript) — Phase 0+
 prototype/    Claude Design prototype (read-only reference)
   src/          Wizard JSX source components

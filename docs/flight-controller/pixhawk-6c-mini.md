@@ -1,0 +1,106 @@
+# Pixhawk 6C Mini: setup, maintenance and integration
+
+Working notes for the Sky-Fi flight controller. Firmware is **ArduCopter** (locked decision; ArduPilot-on-ESP32 rejected). Ground station software: **Mission Planner** (Windows) or **QGroundControl** (any OS); either works.
+
+> Open questions to confirm on the bench, then delete this box:
+> - Airframe: DJI S900 hexacopter (current project brief) or Holybro X500 V2 quad (earlier build notes)?
+> - Firmware and version currently on the board (PX4 ships on many Holybro boards).
+> - GCS and OS on the laptop the board is plugged into.
+
+## 1. Board facts that matter
+
+| Item | 6C Mini detail |
+|---|---|
+| MCU | STM32H743, dual vibration-isolated IMUs with heater |
+| Connectors | JST-GH throughout |
+| Serial ports (ArduPilot) | SERIAL0 = USB, SERIAL1 = TELEM1, SERIAL2 = TELEM2, SERIAL3 = GPS1, SERIAL4 = GPS2, SERIAL6 = debug. **No TELEM3** (SERIAL5) on the Mini |
+| Outputs | 8 IO outputs (MAIN) + 6 FMU outputs (AUX 1-6). FMU outputs do DShot; IO outputs need `BRD_IO_DSHOT=1`. Hexa needs 6 motors: use MAIN 1-6 for PWM ESCs |
+| Power | POWER1/POWER2 analog power-module ports (PM02). Defaults: `BATT_MONITOR=4`, volt pin 8, curr pin 4 |
+| Firmware target | `Pixhawk6C` folder on firmware.ardupilot.org (`Pixhawk6C-bdshot` for bidirectional DShot) |
+
+Sources: [ArduPilot Pixhawk 6C/6C Mini page](https://ardupilot.org/copter/docs/common-holybro-pixhawk6C.html), [PX4 6C Mini page](https://docs.px4.io/main/en/flight_controller/pixhawk6c_mini).
+
+## 2. First connection ("check in")
+
+1. Props OFF. USB-C only, no flight battery.
+2. Open Mission Planner/QGC and connect (USB, auto baud). Note what the banner says: `ArduCopter V4.x.x` or `PX4`.
+3. Record: firmware + version, board ID, `FRAME_CLASS`/`FRAME_TYPE`, any pre-arm messages (Messages tab).
+4. **Export a full parameter file before changing anything** and commit it to `docs/flight-controller/params/` as `YYYY-MM-DD-<note>.param`.
+5. Download any onboard logs (DataFlash, SD card) before flashing; upgrades can wipe flash-stored logs.
+
+## 3. Flashing / upgrading firmware
+
+- Current stable: **Copter 4.7.0** (released 22 Jul 2026). 4.7 renamed and rescaled many parameters to SI units (e.g. `ANGLE_MAX` -> `ATC_ANGLE_MAX` in degrees, `RTL_ALT` -> `RTL_ALT_M`, `WPNAV_SPEED` -> `WP_SPD`). Mission Planner migrates them; **re-check any value you set by hand**, and update QGC to the latest build. [Release notes](https://discuss.ardupilot.org/t/copter-4-7-0-released/144650).
+- If it currently runs PX4: Mission Planner > Install Firmware > Multirotor (or QGC > Firmware > ArduPilot, ChibiOS, Multi-Rotor, `Pixhawk6C`). The ArduPilot bootloader takes over from PX4 cleanly.
+- After any flash: re-load the saved param file only for the same major version; across 4.6 -> 4.7 let the firmware migrate and then diff.
+
+## 4. Setup checklist (in order)
+
+- [ ] **Frame**: S900 = `FRAME_CLASS=2` (Hexa), `FRAME_TYPE=1` (X). X500 = `FRAME_CLASS=1`, `FRAME_TYPE=1`.
+- [ ] **Accel calibration** (6-sided) and **level** calibration with the board in the airframe.
+- [ ] **Compass**: use the GPS-mast compass; disable or deprioritise the internal one if it shows interference. Re-run compass cal **with the tether and router payload fitted** (power cables near the FC distort it).
+- [ ] **Radio**: RC calibration, flight modes (suggest Loiter / AltHold / Land / RTL), arm/disarm on a switch, emergency motor stop on a switch.
+- [ ] **ESCs and motors**: `MOT_PWM_TYPE` matching the ESCs, ESC calibration (not needed for DShot), Motor Test tab at low throttle with props off: check order and direction for every motor.
+- [ ] **Battery monitor**: PM02 on POWER1; verify voltage against a meter and set the current scale.
+- [ ] **Serial**: TELEM1 to DroneBridge ESP32 → `SERIAL1_PROTOCOL=2` (MAVLink2), `SERIAL1_BAUD=115` (match DroneBridge). TELEM2 kept free for a companion computer later.
+- [ ] **Failsafes** (tether-specific values below).
+- [ ] **Logging**: SD card in, default `LOG_BITMASK`, `LOG_DISARMED=0`.
+- [ ] Param export + commit.
+
+### Tether-specific safety settings
+
+The tether is the physical geofence, so make the software one slightly tighter:
+
+| Setting | Suggested | Why |
+|---|---|---|
+| `FENCE_ENABLE` / `FENCE_TYPE` | 1 / circle + max altitude | Keeps the drone inside the tether cone |
+| `FENCE_RADIUS` | ~0.5 x tether length | Horizontal drift with a slanted tether |
+| `FENCE_ALT_MAX` | tether length minus ~5 m, and ≤ site/regulatory ceiling (UK A3: 120 m) | Never pull the tether taut |
+| `FENCE_ACTION` | Land (not RTL) | RTL climbs to RTL altitude first, which a tether may not allow |
+| `FS_GCS_ENABLE` | Land | Ground station lost = come down |
+| `FS_THR_ENABLE` | Land | RC lost = come down |
+| `BATT_FS_LOW_ACT` / `BATT_FS_CRT_ACT` | Land | Tether power lost, battery is the reserve |
+| `FS_EKF_ACTION` | Land | |
+| `RTL_ALT_M` (4.7) | ≤ fence ceiling | In case anything still triggers RTL |
+
+Check names against your firmware version in the Full Parameter List before writing them; 4.7 renamed several.
+
+## 5. Maintenance routine
+
+**Before every flight session**
+- [ ] Connect, check firmware version unchanged and no new pre-arm warnings.
+- [ ] Compass/GPS health, HDOP and sats on the HUD.
+- [ ] Battery voltage reads true; tether power present.
+- [ ] Props, motor mounts, FC damping mount, JST-GH connectors seated.
+
+**After every flight session**
+- [ ] Download the DataFlash log; review vibration (`VIBE`), power (`POWR`, `BAT`), EKF and any failsafe events in Mission Planner or [UAV Log Viewer](https://plot.ardupilot.org).
+- [ ] Note anything odd in a log entry (date, site, issue) in this folder.
+
+**Monthly / after any hardware change**
+- [ ] Re-run compass and accel cal if anything near the FC moved.
+- [ ] Check for a new stable ArduCopter release; read its notes before upgrading, never upgrade the week of a flight.
+- [ ] Export params, commit, and diff against the last export.
+
+## 6. Integration outline
+
+```
+EnviroWeather/anemometer ─► Presto ─USB─► Pi 5 (skyfid) ──WiFi──► DroneBridge ESP32 ─TELEM1─► Pixhawk 6C Mini
+                                            ▲   │                                              │
+                       phone (wizard) ──────┘   └─ auto-land policy (wind, gust, battery) ─────┘
+                                                Elistair Safe-T tether: power up, tension/length telemetry (TBC)
+```
+
+1. **Telemetry link (now)**: DroneBridge ESP32 on TELEM1 bridges MAVLink to the Pi's control Wi-Fi. Mission Planner/QGC on a laptop can also attach to the same UDP stream for bench work.
+2. **Replace the simulator in skyfid**: `server/internal/core/drone.go` is a stand-in with the same inputs/outputs. Add a MAVLink-backed implementation (Go: `github.com/bluenviron/gomavlib`) that maps:
+   - `HEARTBEAT` / `EXTENDED_SYS_STATE` → `State` (grounded / ascending / airborne / descending)
+   - `GLOBAL_POSITION_INT.relative_alt` → `Alt`
+   - `SYS_STATUS` / `BATTERY_STATUS` → `Batt`; a second battery monitor on POWER2 measuring the tether feed → `Power` = tether/battery
+   - `core.Station.Land` → `MAV_CMD_NAV_LAND` (or set mode LAND), with `COMMAND_ACK` reported back as the land result
+   - `core.Station.Launch` → set GUIDED, arm, `MAV_CMD_NAV_TAKEOFF` to the gate-approved altitude
+   - skyfid sends its own `HEARTBEAT` at 1 Hz so `FS_GCS_ENABLE` lands the drone if the Pi dies.
+3. **Weather-triggered landing**: already implemented in `core/policy.go` (sustained wind, gusts, low battery). Once step 2 exists it lands the real drone through the same `Station.Land` path. Add lightning (AS3935) and ADS-B as further trip conditions. The Pixhawk failsafes in section 4 remain the last line of defence and must not depend on the Pi.
+4. **Geofence from the wizard**: push the site pin, tether radius and altitude ceiling from the pre-flight gate as `FENCE_*` params / a fence upload before arming.
+5. **Tether telemetry**: Elistair Safe-T exposes tension and length on its ground unit; find out its data interface (serial/Ethernet) and feed it into skyfid as `Tether`.
+6. **Testing without hardware**: run ArduCopter SITL (`sim_vehicle.py -v ArduCopter --frame hexa`) and point skyfid at its UDP port. Every integration step above can be developed and demoed this way before the board is in the air.
+7. **Later**: companion computer on TELEM2 (Pi Zero 2W or the router itself) for onboard logging, video or a local land trigger if the Wi-Fi link drops.
